@@ -1,13 +1,19 @@
 <!DOCTYPE html>
 <html lang="en-us">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes" />
     <title>Google Docs</title>
-    <link rel="icon" href="https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico">
-    <link href="https://fonts.googleapis.com/css2?family=Audiowide&display=swap" rel="stylesheet">
+    <link rel="icon" type="image/x-icon" href="https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico" />
+    <link rel="shortcut icon" type="image/x-icon" href="https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico" />
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link rel="preconnect" href="https://fastly.jsdelivr.net" crossorigin />
+    <link rel="preconnect" href="https://rawcdn.githack.com" crossorigin />
+    <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Audiowide&display=swap" rel="stylesheet" />
+
     <style>
-      * {
+      *, *::before, *::after {
         box-sizing: border-box;
         margin: 0;
         padding: 0;
@@ -32,14 +38,13 @@
         background: #000;
       }
 
-      /* Top-right floating HUD controls */
       #hud-bar {
         position: fixed;
         top: 12px;
         right: 12px;
         display: flex;
         gap: 8px;
-        z-index: 999999;
+        z-index: 2147483647;
         opacity: 0.45;
         transition: opacity 0.2s ease;
       }
@@ -81,7 +86,6 @@
         100% { background-position: 0% 50%; }
       }
 
-      /* Loading Overlay */
       #loader-overlay {
         position: fixed;
         inset: 0;
@@ -89,7 +93,7 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        background: rgba(0, 0, 0, 0.92);
+        background: rgba(0, 0, 0, 0.94);
         backdrop-filter: blur(8px);
         -webkit-backdrop-filter: blur(8px);
         color: #ffffff;
@@ -166,11 +170,39 @@
         cursor: pointer;
       }
     </style>
+
+    <script>
+      (function () {
+        const DOCS_TITLE = "Google Docs";
+        const DOCS_ICON = "https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico";
+
+        function ensureCloak(doc) {
+          const d = doc || document;
+          try {
+            if (d.title !== DOCS_TITLE) d.title = DOCS_TITLE;
+            let link = d.querySelector('link[rel="icon"]');
+            if (!link) {
+              link = d.createElement("link");
+              link.rel = "icon";
+              link.href = DOCS_ICON;
+              (d.head || d.documentElement).appendChild(link);
+            } else if (link.href !== DOCS_ICON) {
+              link.href = DOCS_ICON;
+            }
+          } catch (e) {}
+        }
+
+        ensureCloak(document);
+        window.addEventListener("DOMContentLoaded", () => ensureCloak(document));
+        window.addEventListener("load", () => ensureCloak(document));
+        setInterval(() => ensureCloak(document), 500);
+      })();
+    </script>
   </head>
   <body>
     <div id="hud-bar">
-      <button class="hud-btn" id="btn-ab" onclick="openCloaked()">about:blank</button>
-      <button class="hud-btn" id="btn-fs" onclick="toggleFullscreen()">Fullscreen</button>
+      <button class="hud-btn" id="btn-ab" type="button" onclick="openCloaked()">about:blank</button>
+      <button class="hud-btn" id="btn-fs" type="button" onclick="toggleFullscreen()">Fullscreen</button>
     </div>
 
     <canvas id="unity-canvas" tabindex="-1"></canvas>
@@ -183,96 +215,36 @@
       </div>
       <div id="loader-status">Initializing...</div>
       <div id="error-box"></div>
-      <button id="retry-btn" onclick="location.reload()">Retry</button>
+      <button id="retry-btn" type="button" onclick="location.reload()">Retry</button>
     </div>
 
     <script>
-      const REPO_ROOT = "https://cdn.jsdelivr.net/gh/AlexBoops/gunsaw@main";
-      const CDN_BUILD = REPO_ROOT + "/Build";
-      const PART_COUNT = 12; // WebGL.data.unityweb.part0001 through part0012
-
-      const canvas = document.getElementById("unity-canvas");
-      const overlay = document.getElementById("loader-overlay");
-      const progressFill = document.getElementById("progress-fill");
-      const statusText = document.getElementById("loader-status");
-      const errorBox = document.getElementById("error-box");
-      const retryBtn = document.getElementById("retry-btn");
-      let unityInstanceRef = null;
-
-      // 1. Web Audio Auto-Unlock
-      (function () {
-        const audioCtxs = [];
-        const OrigAudioContext = window.AudioContext || window.webkitAudioContext;
-        if (OrigAudioContext) {
-          const PatchedAudioContext = function (opts) {
-            const ctx = new OrigAudioContext(opts);
-            audioCtxs.push(ctx);
-            return ctx;
-          };
-          PatchedAudioContext.prototype = OrigAudioContext.prototype;
-          window.AudioContext = PatchedAudioContext;
-          if (window.webkitAudioContext) window.webkitAudioContext = PatchedAudioContext;
-
-          const resumeAll = () => {
-            audioCtxs.forEach((c) => {
-              if (c && c.state === "suspended") c.resume().catch(() => {});
-            });
-          };
-          window.addEventListener("pointerdown", resumeAll, { passive: true });
-          window.addEventListener("keydown", resumeAll, { passive: true });
-        }
-      })();
-
-      // 2. Pointer Lock Error Guard
-      (function () {
-        const origLock = Element.prototype.requestPointerLock || function () {};
-        Element.prototype.requestPointerLock = function () {
-          try {
-            const res = origLock.apply(this, arguments);
-            if (res && typeof res.catch === "function") res.catch(() => {});
-            return res;
-          } catch (e) {}
-        };
-      })();
-
-      // 3. Intercept Relative StreamingAssets / TemplateData Requests to Resolve on jsDelivr
-      (function () {
-        const origFetch = window.fetch;
-        window.fetch = function (input, init) {
-          if (typeof input === "string" && !/^(https?:|blob:|data:)/i.test(input)) {
-            const clean = input.replace(/^\.?\//, "");
-            input = REPO_ROOT + "/" + clean.split("/").map(encodeURIComponent).join("/");
-          }
-          return origFetch.call(this, input, init);
-        };
-
-        const origOpen = XMLHttpRequest.prototype.open;
-        XMLHttpRequest.prototype.open = function (method, url) {
-          if (typeof url === "string" && !/^(https?:|blob:|data:)/i.test(url)) {
-            const clean = url.replace(/^\.?\//, "");
-            arguments[1] = REPO_ROOT + "/" + clean.split("/").map(encodeURIComponent).join("/");
-          }
-          return origOpen.apply(this, arguments);
-        };
-      })();
-
-      // 4. HUD Actions (about:blank Cloaker & Fullscreen)
       function openCloaked() {
         const btn = document.getElementById("btn-ab");
         const win = window.open("about:blank", "_blank");
         if (!win || win.closed) {
-          btn.textContent = "Allow Popups!";
-          setTimeout(() => { btn.textContent = "about:blank"; }, 3000);
+          if (btn) {
+            btn.textContent = "Allow Popups!";
+            setTimeout(() => { btn.textContent = "about:blank"; }, 3000);
+          }
           return;
         }
-        const clone = document.documentElement.cloneNode(true);
-        const ab = clone.querySelector("#btn-ab");
-        if (ab) ab.remove();
-        win.document.open();
-        win.document.write("<!DOCTYPE html>\n" + clone.outerHTML);
-        win.document.close();
+        try {
+          const clone = document.documentElement.cloneNode(true);
+          clone.querySelectorAll('#btn-ab, script[data-gs-dyn="1"], script[src^="blob:"]').forEach((el) => el.remove());
+          const cOverlay = clone.querySelector("#loader-overlay");
+          if (cOverlay) {
+            cOverlay.style.opacity = "1";
+            cOverlay.style.display = "flex";
+          }
+          win.document.open();
+          win.document.write("<!DOCTYPE html>\n" + clone.outerHTML);
+          win.document.close();
+          win.document.title = "Google Docs";
+        } catch (e) {}
       }
 
+      let unityInstanceRef = null;
       function toggleFullscreen() {
         if (unityInstanceRef) {
           unityInstanceRef.SetFullscreen(1);
@@ -285,75 +257,282 @@
         }
       }
 
-      // 5. Parallel 4-Digit Padded Data Chunk Fetcher & Unity Boot
-      function showError(msg) {
-        errorBox.style.display = "block";
-        errorBox.textContent = msg;
-        retryBtn.style.display = "inline-block";
-      }
+      (function () {
+        if (window.__gunsawBooted) return;
+        window.__gunsawBooted = true;
 
-      async function fetchMergedDataBlobUrl() {
-        let completed = 0;
-        const tasks = [];
+        const COMMIT = "87f8549";
+        const MIRRORS = [
+          `https://cdn.jsdelivr.net/gh/AlexBoops/gunsaw@${COMMIT}/`,
+          `https://fastly.jsdelivr.net/gh/AlexBoops/gunsaw@${COMMIT}/`,
+          `https://rawcdn.githack.com/AlexBoops/gunsaw/${COMMIT}/`,
+          `https://raw.githubusercontent.com/AlexBoops/gunsaw/${COMMIT}/`
+        ];
+        let ACTIVE_BASE = MIRRORS[0];
 
-        for (let i = 1; i <= PART_COUNT; i++) {
-          const suffix = String(i).padStart(4, "0");
-          const url = `${CDN_BUILD}/WebGL.data.unityweb.part${suffix}`;
-          tasks.push(
-            fetch(url).then(async (res) => {
-              if (!res.ok) throw new Error(`Chunk part${suffix} failed: HTTP ${res.status}`);
-              const buf = await res.arrayBuffer();
-              completed++;
-              progressFill.style.width = `${(completed / PART_COUNT) * 65}%`;
-              statusText.textContent = `Downloading game data (${completed}/${PART_COUNT})...`;
-              return buf;
-            })
-          );
+        const DATA_PATH = "Build/WebGL.data.unityweb";
+        const PART_COUNT = 12; // part0001 through part0012
+        const CONCURRENCY = 6;
+
+        const canvas = document.getElementById("unity-canvas");
+        const overlay = document.getElementById("loader-overlay");
+        const progressFill = document.getElementById("progress-fill");
+        const statusText = document.getElementById("loader-status");
+        const errorBox = document.getElementById("error-box");
+        const retryBtn = document.getElementById("retry-btn");
+
+        function showError(msg) {
+          if (errorBox) {
+            errorBox.style.display = "block";
+            errorBox.textContent = msg;
+          }
+          if (retryBtn) retryBtn.style.display = "inline-block";
         }
 
-        const buffers = await Promise.all(tasks);
-        const blob = new Blob(buffers, { type: "application/octet-stream" });
-        return URL.createObjectURL(blob);
-      }
+        function setProgress(pct, label) {
+          const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+          if (progressFill) progressFill.style.width = clamped + "%";
+          if (label && statusText) statusText.textContent = label;
+        }
 
-      const loaderScript = document.createElement("script");
-      loaderScript.src = `${CDN_BUILD}/WebGL.loader.js`;
-      loaderScript.onload = async () => {
-        try {
-          statusText.textContent = `Downloading game data (0/${PART_COUNT})...`;
-          const mergedDataUrl = await fetchMergedDataBlobUrl();
-          statusText.textContent = "Starting WebGL engine...";
-
-          const config = {
-            arguments: [],
-            dataUrl: mergedDataUrl,
-            frameworkUrl: `${CDN_BUILD}/WebGL.framework.js.unityweb`,
-            codeUrl: `${CDN_BUILD}/WebGL.wasm.unityweb`,
-            streamingAssetsUrl: `${REPO_ROOT}/StreamingAssets`,
-            companyName: "Orsoniks",
-            productName: "Gunsaw",
-            productVersion: "0.1",
-            showBanner: (msg, type) => {
-              if (type === "error") showError(msg);
-            },
+        // 1. Guarded Web Audio Auto-Unlock
+        const audioCtxs = [];
+        const OrigAudioContext = window.AudioContext || window.webkitAudioContext;
+        if (OrigAudioContext && !OrigAudioContext.__gsPatched) {
+          const PatchedAudioContext = function (opts) {
+            const ctx = new OrigAudioContext(opts);
+            audioCtxs.push(ctx);
+            return ctx;
           };
+          PatchedAudioContext.prototype = OrigAudioContext.prototype;
+          PatchedAudioContext.__gsPatched = true;
+          window.AudioContext = PatchedAudioContext;
+          if (window.webkitAudioContext) window.webkitAudioContext = PatchedAudioContext;
 
-          unityInstanceRef = await createUnityInstance(canvas, config, (p) => {
-            const pct = Math.round(65 + p * 35);
-            progressFill.style.width = `${pct}%`;
-            statusText.textContent = `Compiling WebGL (${pct}%)...`;
+          const resumeAll = () => {
+            audioCtxs.forEach((c) => {
+              if (c && c.state === "suspended") c.resume().catch(() => {});
+            });
+          };
+          ["pointerdown", "mousedown", "click", "keydown", "touchstart"].forEach((evt) => {
+            window.addEventListener(evt, resumeAll, { capture: true, passive: true });
           });
-
-          URL.revokeObjectURL(mergedDataUrl);
-          overlay.style.opacity = "0";
-          setTimeout(() => overlay.remove(), 350);
-          canvas.focus();
-        } catch (err) {
-          showError(err.message || String(err));
         }
-      };
-      loaderScript.onerror = () => showError("Failed to load WebGL.loader.js from jsDelivr.");
-      document.body.appendChild(loaderScript);
+
+        // 2. Pointer Lock Error Guard
+        const origLock = Element.prototype.requestPointerLock || function () {};
+        Element.prototype.requestPointerLock = function () {
+          try {
+            const res = origLock.apply(this, arguments);
+            if (res && typeof res.catch === "function") res.catch(() => {});
+            return res;
+          } catch (e) {}
+        };
+
+        // 3. Mirror Failover Helpers
+        const origFetch = window.fetch.bind(window);
+
+        function isDataUrl(url) {
+          return String(url || "").split("?")[0].endsWith(DATA_PATH);
+        }
+
+        function normalizeRel(url) {
+          let s = String(url || "").split("?")[0];
+          for (const m of MIRRORS) {
+            if (s.startsWith(m)) return s.slice(m.length);
+          }
+          s = s.replace(/^https?:\/\/(?:cdn|fastly)\.jsdelivr\.net\/gh\/AlexBoops\/gunsaw@[^/]+\//i, "");
+          s = s.replace(/^https?:\/\/rawcdn\.githack\.com\/AlexBoops\/gunsaw\/[^/]+\//i, "");
+          s = s.replace(/^https?:\/\/raw\.githubusercontent\.com\/AlexBoops\/gunsaw\/[^/]+\//i, "");
+          return s.replace(/^(?:\.\/|\/)+/, "");
+        }
+
+        function isRepoAsset(url) {
+          const s = String(url || "");
+          if (!s || /^(blob:|data:)/i.test(s)) return false;
+          if (/AlexBoops\/gunsaw/i.test(s)) return true;
+          return !/^https?:\/\//i.test(s) && !/^file:\/\//i.test(s);
+        }
+
+        async function fetchMirror(relPath, init) {
+          const clean = normalizeRel(relPath);
+          let lastErr;
+          for (const base of MIRRORS) {
+            try {
+              const res = await origFetch(base + clean, init);
+              if (res.ok) {
+                ACTIVE_BASE = base;
+                return res;
+              }
+              lastErr = new Error(`HTTP ${res.status} for ${clean} (${base})`);
+            } catch (e) {
+              lastErr = e;
+            }
+          }
+          throw lastErr || new Error(`All mirrors failed for ${clean}`);
+        }
+
+        // 4. Batched Data Chunk Assembly (keep raw bytes for Unity's Brotli decoder)
+        let dataBlobPromise = null;
+        function assembleDataBlob() {
+          if (dataBlobPromise) return dataBlobPromise;
+          dataBlobPromise = (async () => {
+            const buffers = new Array(PART_COUNT);
+            let completed = 0;
+            let loadedBytes = 0;
+            let nextIdx = 0;
+
+            async function worker() {
+              while (nextIdx < PART_COUNT) {
+                const i = nextIdx++;
+                const suffix = String(i + 1).padStart(4, "0");
+                const res = await fetchMirror(`${DATA_PATH}.part${suffix}`);
+                const buf = await res.arrayBuffer();
+                buffers[i] = buf;
+                loadedBytes += buf.byteLength;
+                completed++;
+                setProgress(
+                  (completed / PART_COUNT) * 65,
+                  `Downloading game data (${completed}/${PART_COUNT}) — ${(loadedBytes / 1048576).toFixed(1)} MB`
+                );
+              }
+            }
+
+            await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
+            return new Blob(buffers, { type: "application/octet-stream" });
+          })();
+          return dataBlobPromise;
+        }
+
+        // 5. Intercept fetch() & XMLHttpRequest (serve WebGL.data.unityweb from RAM in BOTH)
+        window.fetch = function (input, init) {
+          const raw = typeof input === "string" ? input : (input && input.url ? input.url : "");
+          if (/^(blob:|data:)/i.test(raw)) return origFetch(input, init);
+          if (isDataUrl(raw)) {
+            return assembleDataBlob().then((blob) => {
+              setProgress(70, "Starting WebGL engine...");
+              return new Response(blob, {
+                status: 200,
+                statusText: "OK",
+                headers: {
+                  "Content-Type": "application/octet-stream",
+                  "Content-Length": String(blob.size)
+                }
+              });
+            });
+          }
+          if (isRepoAsset(raw)) return fetchMirror(raw, init);
+          return origFetch(input, init);
+        };
+
+        const origOpen = XMLHttpRequest.prototype.open;
+        const origSend = XMLHttpRequest.prototype.send;
+        const origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+
+        XMLHttpRequest.prototype.open = function (method, url, asyncFlag) {
+          const u = String(url || "");
+          this._gsMethod = (method || "GET").toUpperCase();
+          this._gsAsync = asyncFlag !== false;
+          this._gsIsData = isDataUrl(u);
+          this._gsRepoPath = !this._gsIsData && isRepoAsset(u) ? normalizeRel(u) : null;
+          this._gsMirrorIdx = 0;
+          this._gsHeaders = [];
+          if (this._gsIsData) return;
+          if (this._gsRepoPath) {
+            arguments[1] = ACTIVE_BASE + this._gsRepoPath;
+          }
+          return origOpen.apply(this, arguments);
+        };
+
+        XMLHttpRequest.prototype.setRequestHeader = function (k, v) {
+          if (this._gsRepoPath) this._gsHeaders.push([k, v]);
+          return origSetHeader.apply(this, arguments);
+        };
+
+        XMLHttpRequest.prototype.send = function (body) {
+          if (this._gsIsData && this._gsAsync) {
+            const xhr = this;
+            assembleDataBlob()
+              .then((blob) => {
+                setProgress(70, "Starting WebGL engine...");
+                const blobUrl = URL.createObjectURL(blob);
+                origOpen.call(xhr, xhr._gsMethod, blobUrl, true);
+                origSend.call(xhr, body);
+              })
+              .catch((err) => showError(err.message || String(err)));
+            return;
+          }
+
+          if (this._gsRepoPath && this._gsAsync) {
+            const xhr = this;
+            const retry = () => {
+              xhr._gsMirrorIdx++;
+              if (xhr._gsMirrorIdx >= MIRRORS.length) return;
+              origOpen.call(xhr, xhr._gsMethod, MIRRORS[xhr._gsMirrorIdx] + xhr._gsRepoPath, true);
+              for (const [k, v] of xhr._gsHeaders) {
+                try { origSetHeader.call(xhr, k, v); } catch (e) {}
+              }
+              origSend.call(xhr, body);
+            };
+            this.addEventListener("error", retry, { once: true });
+            this.addEventListener("loadend", () => {
+              if ((xhr.status === 403 || xhr.status === 404 || xhr.status === 0) && xhr._gsMirrorIdx + 1 < MIRRORS.length) {
+                retry();
+              }
+            });
+          }
+          return origSend.call(this, body);
+        };
+
+        // 6. Boot via Blob-executed WebGL.loader.js after pre-assembling data chunks
+        (async () => {
+          try {
+            setProgress(2, "Loading WebGL.loader.js...");
+            const loaderRes = await fetchMirror("Build/WebGL.loader.js");
+            const loaderCode = await loaderRes.text();
+            const loaderBlobUrl = URL.createObjectURL(new Blob([loaderCode], { type: "application/javascript" }));
+
+            await new Promise((resolve, reject) => {
+              const s = document.createElement("script");
+              s.dataset.gsDyn = "1";
+              s.src = loaderBlobUrl;
+              s.onload = () => { URL.revokeObjectURL(loaderBlobUrl); resolve(); };
+              s.onerror = () => { URL.revokeObjectURL(loaderBlobUrl); reject(new Error("Failed to execute WebGL.loader.js")); };
+              document.head.appendChild(s);
+            });
+
+            setProgress(5, `Downloading game data (0/${PART_COUNT})...`);
+            await assembleDataBlob();
+            setProgress(70, "Starting WebGL engine...");
+
+            const config = {
+              arguments: [],
+              dataUrl: ACTIVE_BASE + DATA_PATH,
+              frameworkUrl: ACTIVE_BASE + "Build/WebGL.framework.js.unityweb",
+              codeUrl: ACTIVE_BASE + "Build/WebGL.wasm.unityweb",
+              streamingAssetsUrl: ACTIVE_BASE + "StreamingAssets",
+              cacheControl: () => "no-store",
+              companyName: "Orsoniks",
+              productName: "Gunsaw",
+              productVersion: "0.1",
+              showBanner: (msg, type) => {
+                if (type === "error") showError(msg);
+              }
+            };
+
+            unityInstanceRef = await createUnityInstance(canvas, config, (p) => {
+              const pct = Math.round(70 + p * 30);
+              setProgress(pct, `Compiling WebGL (${pct}%)...`);
+            });
+
+            overlay.style.opacity = "0";
+            setTimeout(() => overlay.remove(), 350);
+            canvas.focus();
+          } catch (err) {
+            showError(err.message || String(err));
+          }
+        })();
+      })();
     </script>
   </body>
 </html>
